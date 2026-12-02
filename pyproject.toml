@@ -1,0 +1,31 @@
+[project]
+name = "sift"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiogram>=3.34.0",
+    "psycopg[binary]>=3.3.9",
+    "pypdf>=7.2.0",
+    "sqlalchemy>=2.1.9",
+]
+
+[project.scripts]
+sift = "sift:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff.lint]
+extend-select = ["D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
