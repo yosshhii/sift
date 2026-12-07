@@ -1,12 +1,13 @@
 """Summarize text with an LLM and a TF-IDF baseline."""
 
-import os
 import re
 
 import numpy as np
-from openai import AsyncOpenAI
+from groq import AsyncGroq
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+
+from sift.core.llm import generate_text
 
 SENT_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n\s*\n+")
 MIN_SENTENCE_LEN = 20
@@ -33,35 +34,33 @@ def split_sentences(text: str) -> list[str]:
     ]
 
 
-async def summarize(text: str) -> str:
-    """Summarize text with an LLM and a TF-IDF baseline."""
+async def summarize(text: str, *, client: AsyncGroq, model: str) -> str:
+    """Generate a short bullet-point summary in the source language.
+
+    Args:
+        text: Source document.
+        client: Groq client managed by the caller.
+        model: Groq model ID.
+
+    Returns:
+        A summary of the document.
+
+    Raises:
+        ValueError: If the document is blank or exceeds MAX_INPUT_CHARS.
+        RuntimeError: If Groq returns no usable text.
+    """
     text = text.strip()
     if not text:
-        return ""
-    if len(text) >= MAX_INPUT_CHARS:
-        text = text[:MAX_INPUT_CHARS]
-    api_key = os.getenv("GROQ_API_TOKEN", "").strip()
-    if not api_key:
-        raise RuntimeError("API_KEY is not set: please add your API_KEY")
-    model = os.getenv("GROQ_MODEL", "").strip().strip('"')
-    if not model:
-        raise RuntimeError("MODEL is not set: please add your model")
-    async with AsyncOpenAI(
-        api_key=api_key, base_url="https://api.groq.com/openai/v1"
-    ) as client:
-        response = await client.chat.completions.create(
-            model=model,
-            temperature=0.2,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": f"Сделай краткий конспект следующего текста:\n\n{text}",
-                },
-            ],
-        )
-    content = response.choices[0].message.content
-    return content.strip() if content else ""
+        raise ValueError("The document is empty.")
+    if len(text) > MAX_INPUT_CHARS:
+        raise ValueError(f"The document exceeds {MAX_INPUT_CHARS} characters.")
+
+    return await generate_text(
+        client=client,
+        prompt=text,
+        model=model,
+        system_prompt=SYSTEM_PROMPT,
+    )
 
 
 def summarize_tf_idf(text: str, k: int = 3) -> str:
