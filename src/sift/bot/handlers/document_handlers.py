@@ -1,5 +1,6 @@
 """Handle documents uploaded to the sift bot."""
 
+import asyncio
 from io import BytesIO
 from pathlib import Path
 
@@ -35,7 +36,7 @@ async def process_document_message(
         content = buffer.getvalue()
 
     try:
-        text = extractor(content)
+        text = await asyncio.to_thread(extractor, content)
     except UnicodeDecodeError:
         await message.answer(
             "Сохрани TXT-файл в кодировке UTF-8 и отправь его ещё раз."
