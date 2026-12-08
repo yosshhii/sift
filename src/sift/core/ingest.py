@@ -18,3 +18,9 @@ def extract_pdf(content: bytes) -> str:
     pages = [page.extract_text() or "" for page in reader.pages]
 
     return "\n\n".join(pages)
+
+
+TEXT_EXTRACTORS = {
+    ".txt": extract_txt,
+    ".pdf": extract_pdf,
+}

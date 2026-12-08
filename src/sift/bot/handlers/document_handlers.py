@@ -1,12 +1,14 @@
 """Handle documents uploaded to the sift bot."""
 
 from io import BytesIO
+from pathlib import Path
 
 from aiogram import Bot, F, Router
 from aiogram.types import Message
 from groq import APIError, AsyncGroq
+from pypdf.errors import FileNotDecryptedError, PdfReadError
 
-from sift.core import extract_txt, summarize
+from sift.core import TEXT_EXTRACTORS, summarize
 
 document_router = Router()
 
@@ -15,14 +17,17 @@ document_router = Router()
 async def process_document_message(
     message: Message, bot: Bot, llm_client: AsyncGroq, llm_model: str
 ):
-    """Read a UTF-8 TXT file sent to the bot and generate a summary."""
+    """Read a file sent to the bot and generate a summary."""
     document = message.document
     if not document:
         return
 
     file_name = document.file_name or ""
-    if not file_name.lower().endswith(".txt"):
-        await message.answer("Пришли файл в формате TXT.")
+    file_extension = Path(file_name).suffix.lower()
+    extractor = TEXT_EXTRACTORS.get(file_extension)
+
+    if extractor is None:
+        await message.answer("Отправь документ в формате TXT или PDF.")
         return
 
     with BytesIO() as buffer:
@@ -30,10 +35,31 @@ async def process_document_message(
         content = buffer.getvalue()
 
     try:
-        text = extract_txt(content)
+        text = extractor(content)
     except UnicodeDecodeError:
-        await message.answer("Сохрани TXT в кодировке UTF-8 и пришли его еще раз.")
+        await message.answer(
+            "Сохрани TXT-файл в кодировке UTF-8 и отправь его ещё раз."
+        )
         return
+    except FileNotDecryptedError:
+        await message.answer("Документ защищён паролем. Отправь PDF без пароля.")
+        return
+    except PdfReadError:
+        await message.answer(
+            "Не удалось прочитать PDF. Проверь, что файл открывается и не пуст."
+        )
+        return
+
+    if not text.strip():
+        if file_extension == ".pdf":
+            await message.answer(
+                "Не удалось извлечь текст из PDF. Я пока не распознаю сканы. "
+                "Отправь PDF, в котором можно выделить текст, или TXT-файл."
+            )
+            return
+        if file_extension == ".txt":
+            await message.answer("Документ пустой. Отправь файл с текстом.")
+            return
 
     answer_message = await message.answer("⏳ Составляю конспект…")
 
@@ -42,7 +68,9 @@ async def process_document_message(
         await answer_message.edit_text(summarized_text)
     except ValueError:
         await answer_message.edit_text(
-            "Документ либо пустой, либо в нем больше 30000 символов. \nПришлите другой документ."
+            "В документе больше 30 000 символов. Раздели его на части и отправь их по очереди."
         )
     except (RuntimeError, APIError):
-        await answer_message.edit_text("Произошла ошибка, попробуйте еще раз")
+        await answer_message.edit_text(
+            "Не удалось составить конспект. Попробуй ещё раз позже."
+        )
