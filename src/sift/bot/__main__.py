@@ -6,8 +6,7 @@ from aiogram import Bot, Dispatcher
 from groq import AsyncGroq
 
 from sift.bot.handlers import command_router, document_router
-
-from .config import Config, load_config
+from sift.config import Config, load_config
 
 
 async def main():
