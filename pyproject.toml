@@ -12,7 +12,7 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "pypdf>=7.2.0",
     "scikit-learn>=1.9.1",
-    "sqlalchemy>=2.1.9",
+    "sqlalchemy[asyncio]>=2.1.9",
 ]
 
 [project.scripts]
