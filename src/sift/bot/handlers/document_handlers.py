@@ -8,16 +8,23 @@ from aiogram import Bot, F, Router
 from aiogram.types import Message
 from groq import APIError, AsyncGroq
 from pypdf.errors import FileNotDecryptedError, PdfReadError
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from sift.core import TEXT_EXTRACTORS, summarize
+from sift.database import create_document, get_or_create_user
 
 document_router = Router()
 
 
 @document_router.message(F.document)
 async def process_document_message(
-    message: Message, bot: Bot, llm_client: AsyncGroq, llm_model: str
-):
+    message: Message,
+    bot: Bot,
+    llm_client: AsyncGroq,
+    llm_model: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
     """Read a file sent to the bot and generate a summary."""
     document = message.document
     if not document:
@@ -71,7 +78,31 @@ async def process_document_message(
         await answer_message.edit_text(
             "В документе больше 30 000 символов. Раздели его на части и отправь их по очереди."
         )
+        return
     except (RuntimeError, APIError):
         await answer_message.edit_text(
             "Не удалось составить конспект. Попробуй ещё раз позже."
+        )
+        return
+
+    try:
+        if message.from_user is None:
+            return
+
+        async with session_factory.begin() as session:
+            user = await get_or_create_user(
+                session,
+                telegram_id=message.from_user.id,
+            )
+
+            await create_document(
+                session,
+                user_id=user.id,
+                file_name=file_name,
+                content=text,
+                summary=summarized_text,
+            )
+    except SQLAlchemyError:
+        await message.answer(
+            "⚠️ Не удалось сохранить документ в истории. Попробуй загрузить его позже."
         )
