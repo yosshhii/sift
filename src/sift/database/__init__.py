@@ -1,6 +1,8 @@
 """Provide database access and persistence."""
 
 from .connection import create_database_url as create_database_url
+from .connection import create_engine as create_engine
+from .connection import create_session_factory as create_session_factory
 from .models import Base as Base
 from .models import Document as Document
 from .models import User as User
