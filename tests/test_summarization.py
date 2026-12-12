@@ -6,8 +6,11 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from sift.core import config_summarization
+from sift.core.chunking import split_text
+from sift.core.config_summarization import MAX_INPUT_CHARS, SYSTEM_PROMPT
 from sift.core.llm import generate_text
-from sift.core.summarization import MAX_INPUT_CHARS, SYSTEM_PROMPT, summarize
+from sift.core.summarization import summarize, summarize_document
 
 
 def _client(content: str | None) -> Mock:
@@ -56,3 +59,67 @@ def test_empty_response(content: str | None) -> None:
     assert client.chat.completions.create.await_args.kwargs["messages"] == [
         {"role": "user", "content": "Hello"}
     ]
+
+
+def test_summarize_document_within_limit() -> None:
+    """Summarize a document that fits the limit with a single request."""
+    client = _client("Summary")
+    text = "a" * MAX_INPUT_CHARS
+    result = asyncio.run(summarize_document(text, client=client, model="test"))
+    assert result == "Summary"
+    client.chat.completions.create.assert_awaited_once()
+
+
+def test_summarize_document_rejects_empty_text() -> None:
+    """Reject blank documents before calling the LLM."""
+    client = _client("Unused")
+    with pytest.raises(ValueError, match="empty"):
+        asyncio.run(summarize_document("  ", client=client, model="test"))
+    client.chat.completions.create.assert_not_awaited()
+
+
+def test_summarize_document_splits_large_document() -> None:
+    """Summarize each chunk and then combine their summaries."""
+    client = _client("Кратко.")
+    text = "a" * (MAX_INPUT_CHARS + 1)
+    result = asyncio.run(summarize_document(text, client=client, model="test"))
+    assert result == "Кратко."
+    assert client.chat.completions.create.await_count == len(split_text(text)) + 1
+
+
+def test_summarize_document_reduces_oversized_summaries() -> None:
+    """Repeat reduction when combined summaries exceed the input limit."""
+    client = Mock()
+    calls: list[str] = []
+
+    async def create(*, messages: list[dict[str, str]], **_: object) -> SimpleNamespace:
+        prompt = messages[-1]["content"]
+        calls.append(prompt)
+        content = "x" * 12_000 if len(calls) <= 4 else "Итог."
+        choice = SimpleNamespace(message=SimpleNamespace(content=content))
+        return SimpleNamespace(choices=[choice])
+
+    client.chat.completions.create = AsyncMock(side_effect=create)
+    text = "a" * (MAX_INPUT_CHARS + 1)
+    result = asyncio.run(summarize_document(text, client=client, model="test"))
+    assert result == "Итог."
+    assert len(calls) == 7
+
+
+def test_summarize_document_respects_iteration_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stop when reduction needs more iterations than allowed."""
+    monkeypatch.setattr(config_summarization, "MAX_REDUCTION_ITERATIONS", 1)
+    client = _client("x" * 8_000)
+    text = "a" * (MAX_INPUT_CHARS * 4 + 1)
+    with pytest.raises(RuntimeError, match="iteration limit"):
+        asyncio.run(summarize_document(text, client=client, model="test"))
+
+
+def test_summarize_document_detects_no_progress() -> None:
+    """Fail when reduction does not decrease the number of summaries."""
+    client = _client("x" * 20_000)
+    text = "a" * (MAX_INPUT_CHARS + 1)
+    with pytest.raises(RuntimeError, match="Failed to reduce"):
+        asyncio.run(summarize_document(text, client=client, model="test"))

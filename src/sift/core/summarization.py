@@ -7,27 +7,9 @@ from groq import AsyncGroq
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from sift.core import config_summarization
+from sift.core.chunking import split_text
 from sift.core.llm import generate_text
-
-SENT_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n\s*\n+")
-MIN_SENTENCE_LEN = 20
-MAX_INPUT_CHARS = 30_000
-SYSTEM_PROMPT = (
-    "Твоя задача — составить максимально информативную "
-    "и лаконичную выжимку текста.\n"
-    "Правила:\n"
-    "1. Выдели главную идею, ключевые факты и выводы.\n"
-    "2. Опускай второстепенные подробности и примеры.\n"
-    "3. Не стремись сохранить все числовые данные.\n"
-    "4. Каждый пункт — одна мысль, не более 15 слов.\n"
-    "5. Количество пунктов — от 2 до 5 в зависимости от объёма текста.\n"
-    "6. Общий объём конспекта — не более 30% исходного текста.\n"
-    "7. Строго сохраняй смысл исходного текста, не делай предположений.\n"
-    "8. Используй исключительно язык исходного текста. "
-    "Не смешивай языки.\n"
-    "9. Начинай каждый пункт с «• ».\n"
-    "10. Не добавляй вступления и заключения."
-)
 
 
 def split_sentences(text: str) -> list[str]:
@@ -35,8 +17,8 @@ def split_sentences(text: str) -> list[str]:
     normalized = re.sub(r"(?<!\n)\n(?!\n)", " ", text.strip())
     return [
         s
-        for part in SENT_SPLIT.split(normalized)
-        if len(s := " ".join(part.split())) >= MIN_SENTENCE_LEN
+        for part in config_summarization.SENT_SPLIT.split(normalized)
+        if len(s := " ".join(part.split())) >= config_summarization.MIN_SENTENCE_LEN
     ]
 
 
@@ -58,15 +40,65 @@ async def summarize(text: str, *, client: AsyncGroq, model: str) -> str:
     text = text.strip()
     if not text:
         raise ValueError("The document is empty.")
-    if len(text) > MAX_INPUT_CHARS:
-        raise ValueError(f"The document exceeds {MAX_INPUT_CHARS} characters.")
+    if len(text) > config_summarization.MAX_INPUT_CHARS:
+        raise ValueError(
+            f"The document exceeds {config_summarization.MAX_INPUT_CHARS} characters."
+        )
 
     return await generate_text(
         client=client,
         prompt=text,
         model=model,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=config_summarization.SYSTEM_PROMPT,
     )
+
+
+async def summarize_document(
+    text: str,
+    *,
+    client: AsyncGroq,
+    model: str,
+    chunk_size: int | None = None,
+) -> str:
+    """Summarize a document of any length with map-reduce chunking.
+
+    Args:
+        text: Source document.
+        client: Groq client managed by the caller.
+        model: Groq model ID.
+        chunk_size: Optional chunk size override for the map stage.
+
+    Returns:
+        A final summary of the whole document.
+
+    Raises:
+        ValueError: If the document is blank.
+        RuntimeError: If reduction fails to make progress or exceeds the limit.
+    """
+    text = text.strip()
+    if not text:
+        raise ValueError("The document is empty.")
+    if len(text) <= config_summarization.MAX_INPUT_CHARS:
+        return await summarize(text, client=client, model=model)
+
+    size = chunk_size or config_summarization.CHUNK_SIZE
+    chunks = split_text(text, chunk_size=size)
+    summaries = [await summarize(chunk, client=client, model=model) for chunk in chunks]
+
+    iterations = 0
+    while True:
+        combined = "\n\n".join(summaries)
+        if len(combined) <= config_summarization.MAX_INPUT_CHARS:
+            return await summarize(combined, client=client, model=model)
+        if iterations >= config_summarization.MAX_REDUCTION_ITERATIONS:
+            raise RuntimeError("Exceeded the reduction iteration limit.")
+        groups = split_text(combined, chunk_size=config_summarization.MAX_INPUT_CHARS)
+        if len(groups) >= len(summaries):
+            raise RuntimeError("Failed to reduce the document summaries.")
+        summaries = [
+            await summarize(group, client=client, model=model) for group in groups
+        ]
+        iterations += 1
 
 
 def summarize_tf_idf(text: str, k: int = 3) -> str:
