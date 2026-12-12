@@ -11,7 +11,8 @@ from pypdf.errors import FileNotDecryptedError, PdfReadError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from sift.core import TEXT_EXTRACTORS, summarize
+from sift.core import TEXT_EXTRACTORS, summarize_document
+from sift.core.config_summarization import MAX_DOCUMENT_CHARS
 from sift.database import create_document, get_or_create_user
 
 document_router = Router()
@@ -35,7 +36,7 @@ async def process_document_message(
     extractor = TEXT_EXTRACTORS.get(file_extension)
 
     if extractor is None:
-        await message.answer("Отправь документ в формате TXT или PDF.")
+        await message.answer("Отправь файл в формате TXT, Markdown (.md) или PDF.")
         return
 
     with BytesIO() as buffer:
@@ -46,15 +47,15 @@ async def process_document_message(
         text = await asyncio.to_thread(extractor, content)
     except UnicodeDecodeError:
         await message.answer(
-            "Сохрани TXT-файл в кодировке UTF-8 и отправь его ещё раз."
+            "Не удалось прочитать текст. Сохрани файл в кодировке UTF-8 и отправь его ещё раз."
         )
         return
     except FileNotDecryptedError:
-        await message.answer("Документ защищён паролем. Отправь PDF без пароля.")
+        await message.answer("Этот PDF защищён паролем. Отправь копию без пароля.")
         return
     except PdfReadError:
         await message.answer(
-            "Не удалось прочитать PDF. Проверь, что файл открывается и не пуст."
+            "Не удалось прочитать PDF. Проверь, что файл открывается и содержит страницы."
         )
         return
 
@@ -62,21 +63,32 @@ async def process_document_message(
         if file_extension == ".pdf":
             await message.answer(
                 "Не удалось извлечь текст из PDF. Я пока не распознаю сканы. "
-                "Отправь PDF, в котором можно выделить текст, или TXT-файл."
+                "Отправь PDF с текстовым слоем или сохрани текст в TXT или Markdown (.md)."
             )
             return
-        if file_extension == ".txt":
-            await message.answer("Документ пустой. Отправь файл с текстом.")
+        if file_extension in (".txt", ".md"):
+            await message.answer(
+                "В файле нет текста. Добавь текст и отправь файл ещё раз."
+            )
             return
+
+    if len(text) > MAX_DOCUMENT_CHARS:
+        limit = f"{MAX_DOCUMENT_CHARS:,}".replace(",", " ")
+        await message.answer(
+            f"В документе больше {limit} символов. Раздели его на части и отправь их по очереди."
+        )
+        return
 
     answer_message = await message.answer("⏳ Составляю конспект…")
 
     try:
-        summarized_text = await summarize(text, client=llm_client, model=llm_model)
+        summarized_text = await summarize_document(
+            text, client=llm_client, model=llm_model
+        )
         await answer_message.edit_text(summarized_text)
     except ValueError:
         await answer_message.edit_text(
-            "В документе больше 30 000 символов. Раздели его на части и отправь их по очереди."
+            "Не удалось обработать текст. Попробуй отправить документ по частям."
         )
         return
     except (RuntimeError, APIError):
@@ -104,5 +116,6 @@ async def process_document_message(
             )
     except SQLAlchemyError:
         await message.answer(
-            "⚠️ Не удалось сохранить документ в истории. Попробуй загрузить его позже."
+            "⚠️ Конспект готов, но сохранить его в истории не удалось. "
+            "Чтобы добавить его в историю, отправь документ позже."
         )

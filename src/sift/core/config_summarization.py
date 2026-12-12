@@ -6,6 +6,7 @@ SENT_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n\s*\n+")
 CHUNK_PARAGRAPH_SPLIT = re.compile(r"(\n\s*\n+)")
 CHUNK_SENTENCE_SPLIT = re.compile(r"((?<=[.!?…])\s+)")
 MIN_SENTENCE_LEN = 20
+MAX_DOCUMENT_CHARS = 100_000
 MAX_INPUT_CHARS = 30_000
 CHUNK_SIZE = 10_000
 MAX_REDUCTION_ITERATIONS = 5

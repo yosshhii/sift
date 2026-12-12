@@ -23,4 +23,5 @@ def extract_pdf(content: bytes) -> str:
 TEXT_EXTRACTORS = {
     ".txt": extract_txt,
     ".pdf": extract_pdf,
+    ".md": extract_txt,
 }
