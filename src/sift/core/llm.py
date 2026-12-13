@@ -26,6 +26,7 @@ async def generate_text(
         messages=messages,
         model=model,
         temperature=temperature,
+        reasoning_effort="low",
     )
     text = completion.choices[0].message.content if completion.choices else None
     if not text or not text.strip():

@@ -6,7 +6,7 @@ import sys
 from aiogram import Bot, Dispatcher
 from groq import AsyncGroq
 
-from sift.bot.handlers import command_router, document_router
+from sift.bot.handlers import command_router, document_router, history_router
 from sift.config import Config, load_config
 from sift.database import create_engine, create_session_factory
 
@@ -21,7 +21,11 @@ async def main():
     engine = create_engine(config.db)
     session_factory = create_session_factory(engine)
 
-    dp.include_routers(command_router, document_router)
+    dp.include_routers(
+        command_router,
+        document_router,
+        history_router,
+    )
 
     try:
         async with AsyncGroq(api_key=config.llm.token) as client:
