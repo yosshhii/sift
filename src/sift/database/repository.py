@@ -43,3 +43,49 @@ async def create_document(
     await session.flush()
 
     return document
+
+
+async def get_document(
+    session: AsyncSession,
+    *,
+    document_id: int,
+    telegram_id: int,
+) -> Document | None:
+    """Retrieve a document by its ID and owner's Telegram ID."""
+    stmt = (
+        select(Document)
+        .join(User)
+        .where(
+            Document.id == document_id,
+            User.telegram_id == telegram_id,
+        )
+    )
+
+    result = await session.execute(stmt)
+
+    return result.scalar_one_or_none()
+
+
+async def get_user_documents(
+    session: AsyncSession,
+    *,
+    telegram_id: int,
+    limit: int = 5,
+    offset: int = 0,
+) -> list[Document]:
+    """Retrieve a paginated list of user documents ordered by newest first."""
+    stmt = (
+        select(Document)
+        .join(User)
+        .where(User.telegram_id == telegram_id)
+        .order_by(
+            Document.created_at.desc(),
+            Document.id.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+
+    result = await session.execute(stmt)
+
+    return list(result.scalars().all())

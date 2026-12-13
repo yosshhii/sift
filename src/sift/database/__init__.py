@@ -7,4 +7,6 @@ from .models import Base as Base
 from .models import Document as Document
 from .models import User as User
 from .repository import create_document as create_document
+from .repository import get_document as get_document
 from .repository import get_or_create_user as get_or_create_user
+from .repository import get_user_documents as get_user_documents
