@@ -1,6 +1,6 @@
 """Provide database operations for users and documents."""
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -89,3 +89,26 @@ async def get_user_documents(
     result = await session.execute(stmt)
 
     return list(result.scalars().all())
+
+
+async def delete_document(
+    session: AsyncSession,
+    *,
+    document_id: int,
+    telegram_id: int,
+) -> bool:
+    """Delete a document if it belongs to the specified user."""
+    user_id = select(User.id).where(User.telegram_id == telegram_id).scalar_subquery()
+
+    stmt = (
+        delete(Document)
+        .where(
+            Document.id == document_id,
+            Document.user_id == user_id,
+        )
+        .returning(Document.id)
+    )
+
+    result = await session.execute(stmt)
+
+    return result.scalar_one_or_none() is not None
