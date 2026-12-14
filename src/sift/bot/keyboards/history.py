@@ -45,3 +45,25 @@ def build_history_keyboard(
         builder.row(*navigation)
 
     return builder.as_markup()
+
+
+def build_document_keyboard(
+    *,
+    document_id: int,
+    page: int,
+) -> InlineKeyboardMarkup:
+    """Build a keyboard for document deletion and history navigation."""
+    builder = InlineKeyboardBuilder()
+
+    builder.button(
+        text="Удалить",
+        callback_data=f"delete:{document_id}:{page}",
+    )
+    builder.button(
+        text="К истории",
+        callback_data=f"history:{page}",
+    )
+
+    builder.adjust(1)
+
+    return builder.as_markup()

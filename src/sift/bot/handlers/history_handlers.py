@@ -6,8 +6,8 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from sift.bot.keyboards.history import build_history_keyboard
-from sift.database import get_user_documents
+from sift.bot.keyboards import build_document_keyboard, build_history_keyboard
+from sift.database import get_document, get_user_documents
 
 history_router = Router()
 
@@ -96,3 +96,49 @@ async def process_history_callback(
             "История временно недоступна. Попробуй ещё раз позже.",
             show_alert=True,
         )
+
+
+@history_router.callback_query(F.data.startswith("document:"))
+async def process_document_callback(
+    callback: CallbackQuery,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Display a saved document's summary and available actions."""
+    if not callback.data or not isinstance(callback.message, Message):
+        await callback.answer("Не удалось обработать запрос.")
+        return
+
+    document_id = int(callback.data.split(":")[1])
+    page = int(callback.data.split(":")[2])
+
+    try:
+        async with session_factory() as session:
+            document = await get_document(
+                session,
+                document_id=document_id,
+                telegram_id=callback.from_user.id,
+            )
+
+    except SQLAlchemyError:
+        await callback.answer(
+            "Не удалось получить документ. Попробуй ещё раз позже.",
+            show_alert=True,
+        )
+        return
+
+    if document is None:
+        await callback.answer(
+            "Документ отсуствует",
+            show_alert=True,
+        )
+        return
+
+    text = f"{document.file_name}\n\n{document.summary}"
+
+    keyboard = build_document_keyboard(
+        document_id=document_id,
+        page=page,
+    )
+
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer()
