@@ -3,6 +3,12 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from sift.bot.callbacks import (
+    ConfirmDeleteCallback,
+    DeleteCallback,
+    DocumentCallback,
+    HistoryCallback,
+)
 from sift.database import Document
 
 
@@ -18,7 +24,10 @@ def build_history_keyboard(
     for document in documents:
         builder.button(
             text=document.file_name,
-            callback_data=f"document:{document.id}:{page}",
+            callback_data=DocumentCallback(
+                document_id=document.id,
+                page=page,
+            ).pack(),
         )
 
     builder.adjust(1)
@@ -29,7 +38,7 @@ def build_history_keyboard(
         navigation.append(
             InlineKeyboardButton(
                 text="Назад",
-                callback_data=f"history:{page - 1}",
+                callback_data=HistoryCallback(page=page - 1).pack(),
             )
         )
 
@@ -37,7 +46,7 @@ def build_history_keyboard(
         navigation.append(
             InlineKeyboardButton(
                 text="Вперёд",
-                callback_data=f"history:{page + 1}",
+                callback_data=HistoryCallback(page=page + 1).pack(),
             )
         )
 
@@ -57,11 +66,11 @@ def build_document_keyboard(
 
     builder.button(
         text="Удалить",
-        callback_data=f"delete:{document_id}:{page}",
+        callback_data=DeleteCallback(document_id=document_id, page=page).pack(),
     )
     builder.button(
         text="К истории",
-        callback_data=f"history:{page}",
+        callback_data=HistoryCallback(page=page).pack(),
     )
 
     builder.adjust(1)
@@ -77,11 +86,14 @@ def build_delete_confirmation_keyboard(
     """Build a keyboard for confirming or cancelling document deletion."""
     builder = InlineKeyboardBuilder()
 
-    builder.button(text="Удалить", callback_data=f"confirm_delete:{document_id}:{page}")
+    builder.button(
+        text="Удалить",
+        callback_data=ConfirmDeleteCallback(document_id=document_id, page=page).pack(),
+    )
 
     builder.button(
         text="Отмена",
-        callback_data=f"document:{document_id}:{page}",
+        callback_data=DocumentCallback(document_id=document_id, page=page).pack(),
     )
 
     return builder.as_markup()

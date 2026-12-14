@@ -6,6 +6,12 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from sift.bot.callbacks import (
+    ConfirmDeleteCallback,
+    DeleteCallback,
+    DocumentCallback,
+    HistoryCallback,
+)
 from sift.bot.keyboards import (
     build_delete_confirmation_keyboard,
     build_document_keyboard,
@@ -16,6 +22,7 @@ from sift.database import delete_document, get_document, get_user_documents
 history_router = Router()
 
 PAGE_SIZE = 5
+valid_document = (F.document_id > 0) & (F.page > 0)
 
 
 async def get_history_page(
@@ -82,23 +89,22 @@ async def process_history_command(
         await message.answer("История временно недоступна. Попробуй ещё раз позже.")
 
 
-@history_router.callback_query(F.data.startswith("history:"))
+@history_router.callback_query(HistoryCallback.filter(F.page > 0))
 async def process_history_callback(
     callback: CallbackQuery,
+    callback_data: HistoryCallback,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """Display the requested page of the user's document history."""
-    if not callback.data or not isinstance(callback.message, Message):
+    if not isinstance(callback.message, Message):
         await callback.answer("Не удалось обработать запрос.")
         return
-
-    page = int(callback.data.split(":")[1])
 
     try:
         text, keyboard = await get_history_page(
             session_factory,
             telegram_id=callback.from_user.id,
-            page=page,
+            page=callback_data.page,
         )
 
         await callback.message.edit_text(text, reply_markup=keyboard)
@@ -111,24 +117,22 @@ async def process_history_callback(
         )
 
 
-@history_router.callback_query(F.data.startswith("document:"))
+@history_router.callback_query(DocumentCallback.filter(valid_document))
 async def process_document_callback(
     callback: CallbackQuery,
+    callback_data: DocumentCallback,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """Display a saved document's summary and available actions."""
-    if not callback.data or not isinstance(callback.message, Message):
+    if not isinstance(callback.message, Message):
         await callback.answer("Не удалось обработать запрос.")
         return
-
-    document_id = int(callback.data.split(":")[1])
-    page = int(callback.data.split(":")[2])
 
     try:
         async with session_factory() as session:
             document = await get_document(
                 session,
-                document_id=document_id,
+                document_id=callback_data.document_id,
                 telegram_id=callback.from_user.id,
             )
 
@@ -149,29 +153,27 @@ async def process_document_callback(
     text = f"{document.file_name}\n\n{document.summary}"
 
     keyboard = build_document_keyboard(
-        document_id=document_id,
-        page=page,
+        document_id=callback_data.document_id,
+        page=callback_data.page,
     )
 
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
 
 
-@history_router.callback_query(F.data.startswith("delete:"))
+@history_router.callback_query(DeleteCallback.filter(valid_document))
 async def process_delete_callback(
     callback: CallbackQuery,
+    callback_data: DeleteCallback,
 ) -> None:
     """Ask the user to confirm document deletion."""
-    if not callback.data or not isinstance(callback.message, Message):
+    if not isinstance(callback.message, Message):
         await callback.answer("Не удалось обработать запрос.")
         return
 
-    document_id = int(callback.data.split(":")[1])
-    page = int(callback.data.split(":")[2])
-
     keyboard = build_delete_confirmation_keyboard(
-        document_id=document_id,
-        page=page,
+        document_id=callback_data.document_id,
+        page=callback_data.page,
     )
 
     text = (
@@ -182,24 +184,22 @@ async def process_delete_callback(
     await callback.answer()
 
 
-@history_router.callback_query(F.data.startswith("confirm_delete:"))
+@history_router.callback_query(ConfirmDeleteCallback.filter(valid_document))
 async def process_confirm_delete_callback(
     callback: CallbackQuery,
+    callback_data: ConfirmDeleteCallback,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """Delete the selected document and refresh the user's history."""
-    if not callback.data or not isinstance(callback.message, Message):
+    if not isinstance(callback.message, Message):
         await callback.answer("Не удалось обработать запрос.")
         return
-
-    document_id = int(callback.data.split(":")[1])
-    page = int(callback.data.split(":")[2])
 
     try:
         async with session_factory() as session:
             is_deleted = await delete_document(
                 session,
-                document_id=document_id,
+                document_id=callback_data.document_id,
                 telegram_id=callback.from_user.id,
             )
 
@@ -222,7 +222,7 @@ async def process_confirm_delete_callback(
         text, keyboard = await get_history_page(
             session_factory,
             telegram_id=callback.from_user.id,
-            page=page,
+            page=callback_data.page,
         )
 
         await callback.message.edit_text(text, reply_markup=keyboard)
