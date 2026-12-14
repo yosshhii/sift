@@ -67,3 +67,21 @@ def build_document_keyboard(
     builder.adjust(1)
 
     return builder.as_markup()
+
+
+def build_delete_confirmation_keyboard(
+    *,
+    document_id: int,
+    page: int,
+) -> InlineKeyboardMarkup:
+    """Build a keyboard for confirming or cancelling document deletion."""
+    builder = InlineKeyboardBuilder()
+
+    builder.button(text="Удалить", callback_data=f"confirm_delete:{document_id}:{page}")
+
+    builder.button(
+        text="Отмена",
+        callback_data=f"document:{document_id}:{page}",
+    )
+
+    return builder.as_markup()

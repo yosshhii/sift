@@ -6,8 +6,12 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from sift.bot.keyboards import build_document_keyboard, build_history_keyboard
-from sift.database import get_document, get_user_documents
+from sift.bot.keyboards import (
+    build_delete_confirmation_keyboard,
+    build_document_keyboard,
+    build_history_keyboard,
+)
+from sift.database import delete_document, get_document, get_user_documents
 
 history_router = Router()
 
@@ -28,6 +32,15 @@ async def get_history_page(
             limit=PAGE_SIZE + 1,
             offset=(page - 1) * PAGE_SIZE,
         )
+
+        if not documents and page > 1:
+            page -= 1
+            documents = await get_user_documents(
+                session,
+                telegram_id=telegram_id,
+                limit=PAGE_SIZE + 1,
+                offset=(page - 1) * PAGE_SIZE,
+            )
 
     if not documents:
         return "📭 У тебя пока нет сохранённых документов.", None
@@ -128,7 +141,7 @@ async def process_document_callback(
 
     if document is None:
         await callback.answer(
-            "Документ отсуствует",
+            "Документ отсутствует",
             show_alert=True,
         )
         return
@@ -142,3 +155,81 @@ async def process_document_callback(
 
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
+
+
+@history_router.callback_query(F.data.startswith("delete:"))
+async def process_delete_callback(
+    callback: CallbackQuery,
+) -> None:
+    """Ask the user to confirm document deletion."""
+    if not callback.data or not isinstance(callback.message, Message):
+        await callback.answer("Не удалось обработать запрос.")
+        return
+
+    document_id = int(callback.data.split(":")[1])
+    page = int(callback.data.split(":")[2])
+
+    keyboard = build_delete_confirmation_keyboard(
+        document_id=document_id,
+        page=page,
+    )
+
+    text = (
+        "Ты уверен, что хочешь удалить этот документ?\n\nЭто действие нельзя отменить."
+    )
+
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer()
+
+
+@history_router.callback_query(F.data.startswith("confirm_delete:"))
+async def process_confirm_delete_callback(
+    callback: CallbackQuery,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Delete the selected document and refresh the user's history."""
+    if not callback.data or not isinstance(callback.message, Message):
+        await callback.answer("Не удалось обработать запрос.")
+        return
+
+    document_id = int(callback.data.split(":")[1])
+    page = int(callback.data.split(":")[2])
+
+    try:
+        async with session_factory() as session:
+            is_deleted = await delete_document(
+                session,
+                document_id=document_id,
+                telegram_id=callback.from_user.id,
+            )
+
+            await session.commit()
+    except SQLAlchemyError:
+        await callback.answer(
+            "Не удалось удалить документ. Попробуй ещё раз позже.",
+            show_alert=True,
+        )
+        return
+
+    if not is_deleted:
+        await callback.answer(
+            "Документ уже удалён или недоступен.",
+            show_alert=True,
+        )
+        return
+
+    try:
+        text, keyboard = await get_history_page(
+            session_factory,
+            telegram_id=callback.from_user.id,
+            page=page,
+        )
+
+        await callback.message.edit_text(text, reply_markup=keyboard)
+        await callback.answer("Документ успешно удалён.")
+
+    except SQLAlchemyError:
+        await callback.answer(
+            "Документ удалён, но обновить историю не удалось. Попробуй открыть /history позже.",
+            show_alert=True,
+        )
