@@ -13,11 +13,11 @@ from sift.core.llm import generate_text
 from sift.core.summarization import summarize, summarize_document
 
 
-def _client(content: str | None) -> Mock:
+def _client(content: str | None, *, finish_reason: str = "stop") -> Mock:
     """Build a client stub that records requests and returns one completion."""
     choice = SimpleNamespace(
         message=SimpleNamespace(content=content),
-        finish_reason="stop",
+        finish_reason=finish_reason,
     )
     client = Mock()
     client.chat.completions.create = AsyncMock(
@@ -63,6 +63,14 @@ def test_empty_response(content: str | None) -> None:
     assert client.chat.completions.create.await_args.kwargs["messages"] == [
         {"role": "user", "content": "Hello"}
     ]
+
+
+@pytest.mark.parametrize("content", ["Partial summary", None], ids=["partial", "empty"])
+def test_truncated_response(content: str | None) -> None:
+    """Reject responses that hit the token limit even when no text was returned."""
+    client = _client(content, finish_reason="length")
+    with pytest.raises(RuntimeError, match="Groq response was truncated"):
+        asyncio.run(generate_text(client, "Hello", model="test"))
 
 
 def test_summarize_document_within_limit() -> None:

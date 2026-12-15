@@ -28,3 +28,6 @@ jobs:
 
       - name: Check package import
         run: uv run --locked python -c "import sift"
+
+      - name: Run tests
+        run: uv run --locked pytest -v
