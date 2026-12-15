@@ -15,7 +15,10 @@ from sift.core.summarization import summarize, summarize_document
 
 def _client(content: str | None) -> Mock:
     """Build a client stub that records requests and returns one completion."""
-    choice = SimpleNamespace(message=SimpleNamespace(content=content))
+    choice = SimpleNamespace(
+        message=SimpleNamespace(content=content),
+        finish_reason="stop",
+    )
     client = Mock()
     client.chat.completions.create = AsyncMock(
         return_value=SimpleNamespace(choices=[choice])
@@ -36,6 +39,7 @@ def test_summary_request() -> None:
         ],
         model="test",
         temperature=0.2,
+        reasoning_effort="low",
     )
 
 
@@ -96,7 +100,10 @@ def test_summarize_document_reduces_oversized_summaries() -> None:
         prompt = messages[-1]["content"]
         calls.append(prompt)
         content = "x" * 12_000 if len(calls) <= 4 else "Итог."
-        choice = SimpleNamespace(message=SimpleNamespace(content=content))
+        choice = SimpleNamespace(
+            message=SimpleNamespace(content=content),
+            finish_reason="stop",
+        )
         return SimpleNamespace(choices=[choice])
 
     client.chat.completions.create = AsyncMock(side_effect=create)

@@ -28,7 +28,17 @@ async def generate_text(
         temperature=temperature,
         reasoning_effort="low",
     )
-    text = completion.choices[0].message.content if completion.choices else None
+
+    if not completion.choices:
+        raise RuntimeError("Groq returned no choices.")
+
+    choice = completion.choices[0]
+
+    if choice.finish_reason == "length":
+        raise RuntimeError("Groq response was truncated.")
+
+    text = choice.message.content
+
     if not text or not text.strip():
         raise RuntimeError("Groq returned no text.")
 
