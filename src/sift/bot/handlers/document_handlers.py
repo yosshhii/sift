@@ -1,12 +1,13 @@
 """Handle documents uploaded to the sift bot."""
 
 import asyncio
+import logging
 from io import BytesIO
 from pathlib import Path
 
 from aiogram import Bot, F, Router
 from aiogram.types import Message
-from groq import APIError, AsyncGroq
+from groq import APIError, AsyncGroq, RateLimitError
 from pypdf.errors import FileNotDecryptedError, PdfReadError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -16,6 +17,8 @@ from sift.core.config_summarization import MAX_DOCUMENT_CHARS
 from sift.database import create_document, get_or_create_user
 
 document_router = Router()
+
+logger = logging.getLogger(__name__)
 
 
 @document_router.message(F.document)
@@ -82,16 +85,31 @@ async def process_document_message(
     answer_message = await message.answer("⏳ Составляю конспект…")
 
     try:
+        logger.info("Summarizing document (%d characters).", len(text))
         summarized_text = await summarize_document(
             text, client=llm_client, model=llm_model
         )
         await answer_message.edit_text(summarized_text)
     except ValueError:
+        logger.exception("Invalid input for document summarization.")
         await answer_message.edit_text(
             "Не удалось обработать текст. Попробуй отправить документ по частям."
         )
         return
-    except (RuntimeError, APIError):
+    except RateLimitError:
+        logger.warning("Groq rate limit exceeded.")
+        await answer_message.edit_text(
+            "Сейчас превышен лимит запросов к языковой модели. Попробуй отправить документ через несколько минут."
+        )
+        return
+    except RuntimeError as exc:
+        logger.error("Failed to generate document summary: %s", exc)
+        await answer_message.edit_text(
+            "Не удалось составить конспект. Попробуй ещё раз позже."
+        )
+        return
+    except APIError as exc:
+        logger.error("Failed to generate document summary (%s).", type(exc).__name__)
         await answer_message.edit_text(
             "Не удалось составить конспект. Попробуй ещё раз позже."
         )
@@ -114,7 +132,12 @@ async def process_document_message(
                 content=text,
                 summary=summarized_text,
             )
-    except SQLAlchemyError:
+
+        logger.info("Saved document and summary to history.")
+    except SQLAlchemyError as exc:
+        logger.error(
+            "Failed to save document and summary to history (%s).", type(exc).__name__
+        )
         await message.answer(
             "⚠️ Конспект готов, но сохранить его в истории не удалось. "
             "Чтобы добавить его в историю, отправь документ позже."

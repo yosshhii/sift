@@ -1,5 +1,7 @@
 """Handle document history and navigation callbacks."""
 
+import logging
+
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
@@ -20,6 +22,8 @@ from sift.bot.keyboards import (
 from sift.database import delete_document, get_document, get_user_documents
 
 history_router = Router()
+
+logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 5
 valid_document = (F.document_id > 0) & (F.page > 0)
@@ -85,7 +89,8 @@ async def process_history_command(
 
         await message.answer(text, reply_markup=keyboard)
 
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logger.error("Failed to retrieve document history (%s).", type(exc).__name__)
         await message.answer("История временно недоступна. Попробуй ещё раз позже.")
 
 
@@ -110,7 +115,8 @@ async def process_history_callback(
         await callback.message.edit_text(text, reply_markup=keyboard)
         await callback.answer()
 
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logger.error("Failed to load history page (%s).", type(exc).__name__)
         await callback.answer(
             "История временно недоступна. Попробуй ещё раз позже.",
             show_alert=True,
@@ -136,7 +142,8 @@ async def process_document_callback(
                 telegram_id=callback.from_user.id,
             )
 
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logger.error("Failed to retrieve document (%s).", type(exc).__name__)
         await callback.answer(
             "Не удалось получить документ. Попробуй ещё раз позже.",
             show_alert=True,
@@ -204,7 +211,8 @@ async def process_confirm_delete_callback(
             )
 
             await session.commit()
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logger.error("Failed to delete document (%s).", type(exc).__name__)
         await callback.answer(
             "Не удалось удалить документ. Попробуй ещё раз позже.",
             show_alert=True,
@@ -228,7 +236,11 @@ async def process_confirm_delete_callback(
         await callback.message.edit_text(text, reply_markup=keyboard)
         await callback.answer("Документ успешно удалён.")
 
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logger.error(
+            "Failed to refresh history after document deletion (%s).",
+            type(exc).__name__,
+        )
         await callback.answer(
             "Документ удалён, но обновить историю не удалось. Попробуй открыть /history позже.",
             show_alert=True,

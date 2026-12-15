@@ -1,6 +1,7 @@
 """Bot entry point."""
 
 import asyncio
+import logging
 import sys
 
 from aiogram import Bot, Dispatcher
@@ -13,6 +14,14 @@ from sift.database import create_engine, create_session_factory
 
 async def main():
     """Connect routers and start polling."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    logger = logging.getLogger(__name__)
+
     config: Config = load_config()
 
     bot = Bot(token=config.bot.token)
@@ -29,6 +38,7 @@ async def main():
 
     try:
         async with AsyncGroq(api_key=config.llm.token) as client:
+            logger.info("Starting Telegram polling.")
             await dp.start_polling(
                 bot,
                 llm_client=client,
@@ -36,6 +46,7 @@ async def main():
                 session_factory=session_factory,
             )
     finally:
+        logger.info("Shutting down the bot.")
         await engine.dispose()
 
 
