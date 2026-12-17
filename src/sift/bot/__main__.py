@@ -7,7 +7,12 @@ import sys
 from aiogram import Bot, Dispatcher
 from groq import AsyncGroq
 
-from sift.bot.handlers import command_router, document_router, history_router
+from sift.bot.handlers import (
+    command_router,
+    document_router,
+    export_router,
+    history_router,
+)
 from sift.config import Config, load_config
 from sift.database import create_engine, create_session_factory
 
@@ -34,6 +39,7 @@ async def main():
         command_router,
         document_router,
         history_router,
+        export_router,
     )
 
     try:
@@ -44,6 +50,7 @@ async def main():
                 llm_client=client,
                 llm_model=config.llm.model,
                 session_factory=session_factory,
+                obsidian=config.obsidian,
             )
     finally:
         logger.info("Shutting down the bot.")

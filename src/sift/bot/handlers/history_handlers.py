@@ -19,6 +19,7 @@ from sift.bot.keyboards import (
     build_document_keyboard,
     build_history_keyboard,
 )
+from sift.config import Obsidian
 from sift.database import delete_document, get_document, get_user_documents
 
 history_router = Router()
@@ -128,6 +129,7 @@ async def process_document_callback(
     callback: CallbackQuery,
     callback_data: DocumentCallback,
     session_factory: async_sessionmaker[AsyncSession],
+    obsidian: Obsidian,
 ) -> None:
     """Display a saved document's summary and available actions."""
     if not isinstance(callback.message, Message):
@@ -159,9 +161,16 @@ async def process_document_callback(
 
     text = f"{document.file_name}\n\n{document.summary}"
 
+    show_obsidian = (
+        obsidian.enabled
+        and obsidian.vault_path is not None
+        and obsidian.owner_id == callback.from_user.id
+    )
+
     keyboard = build_document_keyboard(
         document_id=callback_data.document_id,
         page=callback_data.page,
+        show_obsidian=show_obsidian,
     )
 
     await callback.message.edit_text(text, reply_markup=keyboard)

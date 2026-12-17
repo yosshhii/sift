@@ -8,6 +8,8 @@ from sift.bot.callbacks import (
     DeleteCallback,
     DocumentCallback,
     HistoryCallback,
+    MarkdownExportCallback,
+    ObsidianExportCallback,
 )
 from sift.database import Document
 
@@ -60,10 +62,20 @@ def build_document_keyboard(
     *,
     document_id: int,
     page: int,
+    show_obsidian: bool = False,
 ) -> InlineKeyboardMarkup:
-    """Build a keyboard for document deletion and history navigation."""
+    """Build a keyboard for document export, deletion, and history navigation."""
     builder = InlineKeyboardBuilder()
 
+    builder.button(
+        text="Скачать Markdown",
+        callback_data=MarkdownExportCallback(document_id=document_id).pack(),
+    )
+    if show_obsidian:
+        builder.button(
+            text="Сохранить в Obsidian",
+            callback_data=ObsidianExportCallback(document_id=document_id).pack(),
+        )
     builder.button(
         text="Удалить",
         callback_data=DeleteCallback(document_id=document_id, page=page).pack(),
