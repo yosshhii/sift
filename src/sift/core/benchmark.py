@@ -3,56 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
-import os
 import time
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
-from groq import APIError
+from environs import Env
+from groq import APIError, AsyncGroq
 
-
-def _load_env_if_present(start_dir: Path) -> None:
-    """Load key=value pairs from a nearby .env file without overriding existing env vars."""
-    candidates = [
-        start_dir / ".env",
-        *(parent / ".env" for parent in start_dir.parents),
-    ]
-    env_path = next((path for path in candidates if path.is_file()), None)
-    if env_path is None:
-        return
-
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-            value = value[1:-1]
-        if key:
-            os.environ.setdefault(key, value)
-
-
-def _load_summarizer_module() -> ModuleType:
-    """Load `summarization.py` directly from the directory containing `benchmark.py`."""
-    here = Path(__file__).resolve().parent
-    target = here / "summarization.py"
-    if not target.exists():
-        raise FileNotFoundError(f"Could not find summarization module at {target}.")
-
-    spec = importlib.util.spec_from_file_location("summarization", target)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Failed to create module spec for {target}.")
-
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
+from sift.core.summarization import summarize, summarize_tf_idf
 
 SAMPLES: list[dict[str, Any]] = [
     {
@@ -177,27 +135,22 @@ SAMPLES: list[dict[str, Any]] = [
 
 
 async def _run_single_sample(
-    summarize_fn: Any, tfidf_fn: Any, sample: dict[str, Any]
+    sample: dict[str, Any], *, client: AsyncGroq, model: str
 ) -> dict[str, Any]:
-    """Run both LLM and TF-IDF summarizers on one sample and measure execution time.
-
-    Only API errors (network, rate limit, auth, timeout) are caught for the LLM call,
-    so one failed request does not stop the whole run. Any other exception is a bug
-    in our code and is allowed to propagate.
-    """
+    """Measure both methods and record failed LLM requests in the report."""
     text: str = sample["text"]
 
     t0 = time.perf_counter()
     llm_error: str | None = None
     try:
-        llm_summary = await summarize_fn(text)
-    except APIError as exc:
+        llm_summary = await summarize(text, client=client, model=model)
+    except (APIError, RuntimeError) as exc:
         llm_summary = ""
-        llm_error = f"{type(exc).__name__}: {exc}"
+        llm_error = type(exc).__name__
     llm_elapsed = time.perf_counter() - t0
 
     t1 = time.perf_counter()
-    tfidf_summary = tfidf_fn(text, k=3)
+    tfidf_summary = summarize_tf_idf(text, k=3)
     tfidf_elapsed = time.perf_counter() - t1
 
     return {
@@ -271,30 +224,15 @@ def _build_markdown_report(results: list[dict[str, Any]]) -> str:
 async def main() -> None:
     """Run the benchmark across sample texts and write a Markdown report."""
     here = Path(__file__).resolve().parent
-    _load_env_if_present(here)
-    mod = _load_summarizer_module()
-
-    summarize_fn = getattr(mod, "summarize", None)
-    tfidf_fn = getattr(mod, "summarize_tf_idf", None)
-    if not callable(summarize_fn) or not callable(tfidf_fn):
-        raise TypeError(
-            "Expected callable 'summarize' and 'summarize_tf_idf' functions in summarization module."
-        )
-
+    env = Env()
+    env.read_env()
+    model = env.str("GROQ_MODEL")
     results: list[dict[str, Any]] = []
-    for sample in SAMPLES:
-        res = await _run_single_sample(summarize_fn, tfidf_fn, sample)
-        results.append(res)
-
-        print(f"=== {sample['id']} ({sample['title']}) ===")
-        print("Key points:")
-        for kp in sample["key_points"]:
-            print(f"  - {kp}")
-        print(f"\n[LLM | {res['llm_elapsed']:.3f}s]")
-        print(res["llm_error"] or res["llm_summary"])
-        print(f"\n[TF-IDF | {res['tfidf_elapsed']:.3f}s]")
-        print(res["tfidf_summary"])
-        print("=" * 60)
+    async with AsyncGroq(api_key=env.str("GROQ_API_TOKEN")) as client:
+        for sample in SAMPLES:
+            res = await _run_single_sample(sample, client=client, model=model)
+            results.append(res)
+            print(f"{sample['id']}: {res['llm_error'] or 'OK'}")
 
     report_path = here / "benchmark_report.md"
     report_path.write_text(_build_markdown_report(results), encoding="utf-8")
