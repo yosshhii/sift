@@ -22,3 +22,15 @@ class DeleteCallback(DocumentCallback, prefix="delete"):
 
 class ConfirmDeleteCallback(DocumentCallback, prefix="confirm_delete"):
     """Confirm deletion of a saved document."""
+
+
+class MarkdownExportCallback(CallbackData, prefix="export_md"):
+    """Download a saved summary as Markdown."""
+
+    document_id: int
+
+
+class ObsidianExportCallback(CallbackData, prefix="export_obsidian"):
+    """Save a summary in the owner's local vault."""
+
+    document_id: int
