@@ -3,6 +3,7 @@
 import asyncio
 
 from aiogram import Bot, Dispatcher
+from groq import AsyncGroq
 
 from sift.bot.handlers import command_router, document_router
 
@@ -18,7 +19,8 @@ async def main():
 
     dp.include_routers(command_router, document_router)
 
-    await dp.start_polling(bot)
+    async with AsyncGroq(api_key=config.llm.token) as client:
+        await dp.start_polling(bot, llm_client=client, llm_model=config.llm.model)
 
 
 if __name__ == "__main__":
