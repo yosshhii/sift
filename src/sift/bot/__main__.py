@@ -13,6 +13,7 @@ from sift.bot.handlers import (
     document_router,
     export_router,
     history_router,
+    other_router,
 )
 from sift.config import Config, load_config
 from sift.database import create_engine, create_session_factory
@@ -41,6 +42,7 @@ async def main():
         document_router,
         history_router,
         export_router,
+        other_router,
     )
 
     try:
