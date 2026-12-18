@@ -3,7 +3,7 @@
 import logging
 
 from aiogram import Router
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -42,3 +42,9 @@ async def process_start_command(
             )
     except SQLAlchemyError:
         logger.exception("Failed to register Telegram user.")
+
+
+@command_router.message(Command("help"))
+async def process_help_command(message: Message) -> None:
+    """Display bot capabilities and usage instructions."""
+    await message.answer("Помощь")

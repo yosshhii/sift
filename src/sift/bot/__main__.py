@@ -7,6 +7,7 @@ import sys
 from aiogram import Bot, Dispatcher
 from groq import AsyncGroq
 
+from sift.bot.commands import set_bot_commands
 from sift.bot.handlers import (
     command_router,
     document_router,
@@ -45,6 +46,7 @@ async def main():
     try:
         async with AsyncGroq(api_key=config.llm.token) as client:
             logger.info("Starting Telegram polling.")
+            await set_bot_commands(bot)
             await dp.start_polling(
                 bot,
                 llm_client=client,
