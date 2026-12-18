@@ -12,6 +12,8 @@ from pypdf.errors import FileNotDecryptedError, PdfReadError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from sift.bot.keyboards import build_document_keyboard
+from sift.config import Obsidian
 from sift.core import TEXT_EXTRACTORS, summarize_document
 from sift.core.config_summarization import MAX_DOCUMENT_CHARS
 from sift.database import create_document, get_or_create_user
@@ -21,13 +23,14 @@ document_router = Router()
 logger = logging.getLogger(__name__)
 
 
-@document_router.message(F.document)
+@document_router.message(F.document, F.chat.type == "private")
 async def process_document_message(
     message: Message,
     bot: Bot,
     llm_client: AsyncGroq,
     llm_model: str,
     session_factory: async_sessionmaker[AsyncSession],
+    obsidian: Obsidian,
 ) -> None:
     """Read a file sent to the bot and generate a summary."""
     document = message.document
@@ -125,7 +128,7 @@ async def process_document_message(
                 telegram_id=message.from_user.id,
             )
 
-            await create_document(
+            saved_document = await create_document(
                 session,
                 user_id=user.id,
                 file_name=file_name,
@@ -134,6 +137,17 @@ async def process_document_message(
             )
 
         logger.info("Saved document and summary to history.")
+
+        keyboard = build_document_keyboard(
+            document_id=saved_document.id,
+            page=1,
+            show_obsidian=obsidian.can_export(telegram_id=message.from_user.id),
+        )
+
+        await answer_message.edit_reply_markup(
+            reply_markup=keyboard,
+        )
+
     except SQLAlchemyError as exc:
         logger.error(
             "Failed to save document and summary to history (%s).", type(exc).__name__

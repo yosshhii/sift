@@ -94,7 +94,7 @@ async def process_obsidian_export(
     if not obsidian.enabled or obsidian.vault_path is None:
         await callback.answer("Интеграция с Obsidian отключена.", show_alert=True)
         return
-    if obsidian.owner_id != callback.from_user.id:
+    if not obsidian.can_export(telegram_id=callback.from_user.id):
         await callback.answer("Сохранение в Obsidian недоступно.", show_alert=True)
         return
 

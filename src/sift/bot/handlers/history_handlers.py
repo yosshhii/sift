@@ -161,16 +161,10 @@ async def process_document_callback(
 
     text = f"{document.file_name}\n\n{document.summary}"
 
-    show_obsidian = (
-        obsidian.enabled
-        and obsidian.vault_path is not None
-        and obsidian.owner_id == callback.from_user.id
-    )
-
     keyboard = build_document_keyboard(
         document_id=callback_data.document_id,
         page=callback_data.page,
-        show_obsidian=show_obsidian,
+        show_obsidian=obsidian.can_export(telegram_id=callback.from_user.id),
     )
 
     await callback.message.edit_text(text, reply_markup=keyboard)

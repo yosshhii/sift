@@ -40,6 +40,14 @@ class Obsidian:
     vault_path: Path | None
     owner_id: int | None
 
+    def can_export(self, telegram_id: int) -> bool:
+        """Check whether the user can export notes to Obsidian."""
+        return (
+            self.enabled
+            and self.vault_path is not None
+            and self.owner_id == telegram_id
+        )
+
 
 @dataclass
 class Config:
