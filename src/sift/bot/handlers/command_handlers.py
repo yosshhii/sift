@@ -4,11 +4,13 @@ import logging
 
 from aiogram import Router
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from sift.core.config_summarization import MAX_DOCUMENT_CHARS
+from sift.bot import lexicon
+from sift.bot.callbacks import HelpCallback, MenuCallback
+from sift.bot.keyboards import build_welcome_keyboard
 from sift.database import get_or_create_user
 
 command_router = Router()
@@ -21,15 +23,8 @@ async def process_start_command(
     message: Message, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     """Handle /start command."""
-    limit = f"{MAX_DOCUMENT_CHARS:,}".replace(",", " ")
-    await message.answer(
-        "👋 Привет! Я Sift. Отправь мне документ, и я составлю краткий конспект.\n\n"
-        "📄 Подойдут TXT и Markdown (.md) в кодировке UTF-8 "
-        "или PDF с текстом, который можно выделить.\n\n"
-        f"В одном документе может быть до {limit} символов. "
-        "Длинные тексты я разбиваю на части и собираю в один конспект.\n\n"
-        "Less noise. More knowledge."
-    )
+    keyboard = build_welcome_keyboard() if message.chat.type == "private" else None
+    await message.answer(lexicon.START, reply_markup=keyboard)
 
     try:
         if message.from_user is None:
@@ -47,4 +42,33 @@ async def process_start_command(
 @command_router.message(Command("help"))
 async def process_help_command(message: Message) -> None:
     """Display bot capabilities and usage instructions."""
-    await message.answer("Помощь")
+    keyboard = (
+        build_welcome_keyboard(show_help=False)
+        if message.chat.type == "private"
+        else None
+    )
+    await message.answer(lexicon.HELP, reply_markup=keyboard)
+
+
+@command_router.callback_query(MenuCallback.filter())
+async def process_menu_callback(callback: CallbackQuery) -> None:
+    """Restore the start screen without registering the user again."""
+    if not isinstance(callback.message, Message):
+        await callback.answer(lexicon.MESSAGE_UNAVAILABLE, show_alert=True)
+        return
+    await callback.answer()
+    await callback.message.edit_text(
+        lexicon.START, reply_markup=build_welcome_keyboard()
+    )
+
+
+@command_router.callback_query(HelpCallback.filter())
+async def process_help_callback(callback: CallbackQuery) -> None:
+    """Show the same instructions as /help without sending a second message."""
+    if not isinstance(callback.message, Message):
+        await callback.answer(lexicon.MESSAGE_UNAVAILABLE, show_alert=True)
+        return
+    await callback.answer()
+    await callback.message.edit_text(
+        lexicon.HELP, reply_markup=build_welcome_keyboard(show_help=False)
+    )

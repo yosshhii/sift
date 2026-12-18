@@ -5,6 +5,8 @@ import logging
 import sys
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
 from groq import AsyncGroq
 
 from sift.bot.commands import set_bot_commands
@@ -31,7 +33,9 @@ async def main():
 
     config: Config = load_config()
 
-    bot = Bot(token=config.bot.token)
+    bot = Bot(
+        token=config.bot.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+    )
     dp = Dispatcher()
 
     engine = create_engine(config.db)

@@ -6,12 +6,14 @@ from io import BytesIO
 from pathlib import Path
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message
 from groq import APIError, AsyncGroq, RateLimitError
 from pypdf.errors import FileNotDecryptedError, PdfReadError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from sift.bot import lexicon
 from sift.bot.keyboards import build_document_keyboard
 from sift.config import Obsidian
 from sift.core import TEXT_EXTRACTORS, summarize_document
@@ -42,80 +44,63 @@ async def process_document_message(
     extractor = TEXT_EXTRACTORS.get(file_extension)
 
     if extractor is None:
-        await message.answer("Отправь файл в формате TXT, Markdown (.md) или PDF.")
+        await message.answer(lexicon.UNSUPPORTED_FILE)
         return
 
-    with BytesIO() as buffer:
-        await bot.download(document.file_id, destination=buffer)
-        content = buffer.getvalue()
+    try:
+        with BytesIO() as buffer:
+            await bot.download(document.file_id, destination=buffer)
+            content = buffer.getvalue()
+    except (TelegramAPIError, OSError) as exc:
+        logger.error("Failed to download document (%s).", type(exc).__name__)
+        await message.answer(lexicon.DOWNLOAD_FAILED)
+        return
 
     try:
         text = await asyncio.to_thread(extractor, content)
     except UnicodeDecodeError:
-        await message.answer(
-            "Не удалось прочитать текст. Сохрани файл в кодировке UTF-8 и отправь его ещё раз."
-        )
+        await message.answer(lexicon.INVALID_ENCODING)
         return
     except FileNotDecryptedError:
-        await message.answer("Этот PDF защищён паролем. Отправь копию без пароля.")
+        await message.answer(lexicon.LOCKED_PDF)
         return
     except PdfReadError:
-        await message.answer(
-            "Не удалось прочитать PDF. Проверь, что файл открывается и содержит страницы."
-        )
+        await message.answer(lexicon.INVALID_PDF)
         return
 
     if not text.strip():
-        if file_extension == ".pdf":
-            await message.answer(
-                "Не удалось извлечь текст из PDF. Я пока не распознаю сканы. "
-                "Отправь PDF с текстовым слоем или сохрани текст в TXT или Markdown (.md)."
-            )
-            return
-        if file_extension in (".txt", ".md"):
-            await message.answer(
-                "В файле нет текста. Добавь текст и отправь файл ещё раз."
-            )
-            return
-
-    if len(text) > MAX_DOCUMENT_CHARS:
-        limit = f"{MAX_DOCUMENT_CHARS:,}".replace(",", " ")
         await message.answer(
-            f"В документе больше {limit} символов. Раздели его на части и отправь их по очереди."
+            lexicon.EMPTY_PDF if file_extension == ".pdf" else lexicon.EMPTY_FILE
         )
         return
 
-    answer_message = await message.answer("⏳ Составляю конспект…")
+    if len(text) > MAX_DOCUMENT_CHARS:
+        await message.answer(lexicon.document_too_long(len(text)))
+        return
+
+    answer_message = await message.answer(lexicon.processing(file_name))
 
     try:
         logger.info("Summarizing document (%d characters).", len(text))
         summarized_text = await summarize_document(
             text, client=llm_client, model=llm_model
         )
-        await answer_message.edit_text(summarized_text)
+        await answer_message.edit_text(lexicon.summary(file_name, summarized_text))
     except ValueError:
         logger.exception("Invalid input for document summarization.")
-        await answer_message.edit_text(
-            "Не удалось обработать текст. Попробуй отправить документ по частям."
-        )
+        await answer_message.edit_text(lexicon.INVALID_TEXT)
         return
     except RateLimitError:
         logger.warning("Groq rate limit exceeded.")
-        await answer_message.edit_text(
-            "Сейчас превышен лимит запросов к языковой модели. Попробуй отправить документ через несколько минут."
-        )
+        await answer_message.edit_text(lexicon.RATE_LIMIT)
         return
     except RuntimeError as exc:
         logger.error("Failed to generate document summary: %s", exc)
-        await answer_message.edit_text(
-            "Не удалось составить конспект. Попробуй ещё раз позже."
-        )
+        await answer_message.edit_text(lexicon.SUMMARY_FAILED)
         return
     except APIError as exc:
         logger.error("Failed to generate document summary (%s).", type(exc).__name__)
-        await answer_message.edit_text(
-            "Не удалось составить конспект. Попробуй ещё раз позже."
-        )
+        await answer_message.edit_text(lexicon.SUMMARY_FAILED)
         return
 
     try:
@@ -152,7 +137,4 @@ async def process_document_message(
         logger.error(
             "Failed to save document and summary to history (%s).", type(exc).__name__
         )
-        await message.answer(
-            "⚠️ Конспект готов, но сохранить его в истории не удалось. "
-            "Чтобы добавить его в историю, отправь документ позже."
-        )
+        await message.answer(lexicon.SAVE_FAILED)

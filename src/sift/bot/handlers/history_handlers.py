@@ -8,6 +8,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from sift.bot import lexicon
 from sift.bot.callbacks import (
     ConfirmDeleteCallback,
     DeleteCallback,
@@ -35,7 +36,7 @@ async def get_history_page(
     *,
     telegram_id: int,
     page: int,
-) -> tuple[str, InlineKeyboardMarkup | None]:
+) -> tuple[str, InlineKeyboardMarkup]:
     """Build a document history page with navigation buttons."""
     async with session_factory() as session:
         documents = await get_user_documents(
@@ -54,9 +55,6 @@ async def get_history_page(
                 offset=(page - 1) * PAGE_SIZE,
             )
 
-    if not documents:
-        return "📭 У тебя пока нет сохранённых документов.", None
-
     has_next = len(documents) > PAGE_SIZE
 
     history_keyboard = build_history_keyboard(
@@ -65,12 +63,7 @@ async def get_history_page(
         has_next=has_next,
     )
 
-    text = (
-        "📚 Твои документы\n\n"
-        "Выбери документ, чтобы открыть конспект.\n\n"
-        f"Страница {page}"
-    )
-
+    text = lexicon.history(page) if documents else lexicon.EMPTY_HISTORY
     return text, history_keyboard
 
 
@@ -92,7 +85,7 @@ async def process_history_command(
 
     except SQLAlchemyError as exc:
         logger.error("Failed to retrieve document history (%s).", type(exc).__name__)
-        await message.answer("История временно недоступна. Попробуй ещё раз позже.")
+        await message.answer(lexicon.HISTORY_FAILED)
 
 
 @history_router.callback_query(HistoryCallback.filter(F.page > 0))
@@ -103,7 +96,7 @@ async def process_history_callback(
 ) -> None:
     """Display the requested page of the user's document history."""
     if not isinstance(callback.message, Message):
-        await callback.answer("Не удалось обработать запрос.")
+        await callback.answer(lexicon.MESSAGE_UNAVAILABLE)
         return
 
     try:
@@ -119,7 +112,7 @@ async def process_history_callback(
     except SQLAlchemyError as exc:
         logger.error("Failed to load history page (%s).", type(exc).__name__)
         await callback.answer(
-            "История временно недоступна. Попробуй ещё раз позже.",
+            lexicon.HISTORY_FAILED,
             show_alert=True,
         )
 
@@ -133,7 +126,7 @@ async def process_document_callback(
 ) -> None:
     """Display a saved document's summary and available actions."""
     if not isinstance(callback.message, Message):
-        await callback.answer("Не удалось обработать запрос.")
+        await callback.answer(lexicon.MESSAGE_UNAVAILABLE)
         return
 
     try:
@@ -147,19 +140,19 @@ async def process_document_callback(
     except SQLAlchemyError as exc:
         logger.error("Failed to retrieve document (%s).", type(exc).__name__)
         await callback.answer(
-            "Не удалось получить документ. Попробуй ещё раз позже.",
+            lexicon.DOCUMENT_FAILED,
             show_alert=True,
         )
         return
 
     if document is None:
         await callback.answer(
-            "Документ отсутствует",
+            lexicon.DOCUMENT_MISSING,
             show_alert=True,
         )
         return
 
-    text = f"{document.file_name}\n\n{document.summary}"
+    text = lexicon.summary(document.file_name, document.summary)
 
     keyboard = build_document_keyboard(
         document_id=callback_data.document_id,
@@ -178,7 +171,7 @@ async def process_delete_callback(
 ) -> None:
     """Ask the user to confirm document deletion."""
     if not isinstance(callback.message, Message):
-        await callback.answer("Не удалось обработать запрос.")
+        await callback.answer(lexicon.MESSAGE_UNAVAILABLE)
         return
 
     keyboard = build_delete_confirmation_keyboard(
@@ -186,9 +179,7 @@ async def process_delete_callback(
         page=callback_data.page,
     )
 
-    text = (
-        "Ты уверен, что хочешь удалить этот документ?\n\nЭто действие нельзя отменить."
-    )
+    text = lexicon.DELETE_PROMPT
 
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
@@ -202,7 +193,7 @@ async def process_confirm_delete_callback(
 ) -> None:
     """Delete the selected document and refresh the user's history."""
     if not isinstance(callback.message, Message):
-        await callback.answer("Не удалось обработать запрос.")
+        await callback.answer(lexicon.MESSAGE_UNAVAILABLE)
         return
 
     try:
@@ -217,14 +208,14 @@ async def process_confirm_delete_callback(
     except SQLAlchemyError as exc:
         logger.error("Failed to delete document (%s).", type(exc).__name__)
         await callback.answer(
-            "Не удалось удалить документ. Попробуй ещё раз позже.",
+            lexicon.DELETE_FAILED,
             show_alert=True,
         )
         return
 
     if not is_deleted:
         await callback.answer(
-            "Документ уже удалён или недоступен.",
+            lexicon.DOCUMENT_MISSING,
             show_alert=True,
         )
         return
@@ -237,7 +228,7 @@ async def process_confirm_delete_callback(
         )
 
         await callback.message.edit_text(text, reply_markup=keyboard)
-        await callback.answer("Документ успешно удалён.")
+        await callback.answer(lexicon.DELETED)
 
     except SQLAlchemyError as exc:
         logger.error(
@@ -245,6 +236,6 @@ async def process_confirm_delete_callback(
             type(exc).__name__,
         )
         await callback.answer(
-            "Документ удалён, но обновить историю не удалось. Попробуй открыть /history позже.",
+            lexicon.REFRESH_FAILED,
             show_alert=True,
         )

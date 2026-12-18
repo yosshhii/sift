@@ -34,3 +34,11 @@ class ObsidianExportCallback(CallbackData, prefix="export_obsidian"):
     """Save a summary in the owner's local vault."""
 
     document_id: int
+
+
+class HelpCallback(CallbackData, prefix="help"):
+    """Open instructions from the welcome message."""
+
+
+class MenuCallback(CallbackData, prefix="menu"):
+    """Return to the welcome screen."""
