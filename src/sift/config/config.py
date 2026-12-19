@@ -40,6 +40,21 @@ class Config:
     db: Database
 
 
+def load_database_config(env: Env | None = None) -> Database:
+    """Load PostgreSQL connection settings."""
+    if env is None:
+        env = Env()
+        env.read_env()
+
+    return Database(
+        host=env("POSTGRES_HOST"),
+        port=env.int("POSTGRES_PORT"),
+        name=env("POSTGRES_DB"),
+        user=env("POSTGRES_USER"),
+        password=env("POSTGRES_PASSWORD"),
+    )
+
+
 def load_config(path: str | None = None) -> Config:
     """Read environment variables and build application configuration."""
     env = Env()
@@ -48,11 +63,5 @@ def load_config(path: str | None = None) -> Config:
     return Config(
         bot=Bot(token=env("BOT_TOKEN")),
         llm=LLM(token=env("GROQ_API_TOKEN"), model=env("GROQ_MODEL")),
-        db=Database(
-            host=env("POSTGRES_HOST"),
-            port=env.int("POSTGRES_PORT"),
-            name=env("POSTGRES_DB"),
-            user=env("POSTGRES_USER"),
-            password=env("POSTGRES_PASSWORD"),
-        ),
+        db=load_database_config(env),
     )

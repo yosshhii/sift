@@ -11,9 +11,9 @@ from sqlalchemy.ext.asyncio import (
 from sift.config import Database
 
 
-def create_engine(config: Database) -> AsyncEngine:
-    """Create an asynchronous PostgreSQL engine."""
-    url = URL.create(
+def create_database_url(config: Database) -> URL:
+    """Build a PostgreSQL connection URL."""
+    return URL.create(
         drivername="postgresql+psycopg",
         username=config.user,
         password=config.password,
@@ -22,7 +22,10 @@ def create_engine(config: Database) -> AsyncEngine:
         database=config.name,
     )
 
-    return create_async_engine(url)
+
+def create_engine(config: Database) -> AsyncEngine:
+    """Create an asynchronous PostgreSQL engine."""
+    return create_async_engine(create_database_url(config))
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
