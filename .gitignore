@@ -13,3 +13,4 @@ wheels/
 .env
 
 /test_data/
+/exports/
